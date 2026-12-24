@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
-"""Concatenate all raw session CSVs, merge radio + throughput logs by nearest
-timestamp, standardize units, and write the versioned processed dataset.
+"""Concatenate all raw session CSVs, merge radio + throughput logs, standardize
+units, and write the versioned processed dataset.
+
+Merge strategy: radio logging and the throughput test run sequentially (not
+simultaneously) at the same static position, so a tight timestamp match would
+miss almost everything. Instead, each throughput reading represents the
+whole position it was taken at, so it's averaged (if there are repeats) and
+joined onto every radio row sharing the same position identity.
 
 Usage:
     python clean_merge.py [--version v1]
@@ -62,10 +68,16 @@ def main():
     else:
         radio_df = radio_df.sort_values("timestamp")
         throughput_df = throughput_df.sort_values("timestamp")
-        merged = pd.merge_asof(
-            radio_df, throughput_df,
-            on="timestamp", by=["location_id", "distance_m", "obstruction", "band_label"],
-            direction="nearest", tolerance=pd.Timedelta("5s"),
+        group_keys = ["location_id", "distance_m", "obstruction", "band_label"]
+        throughput_agg_cols = [c for c in throughput_df.columns
+                                if c not in group_keys + ["timestamp"]]
+        throughput_agg = (
+            throughput_df.groupby(group_keys, as_index=False)[throughput_agg_cols]
+            .mean(numeric_only=True)
+        )
+        merged = pd.merge(
+            radio_df, throughput_agg,
+            on=group_keys, how="left",
         )
 
     merged = merged.drop_duplicates()

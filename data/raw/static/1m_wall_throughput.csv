@@ -1,0 +1,2 @@
+timestamp,location_id,distance_m,obstruction,band_label,tcp_mbps,udp_mbps,jitter_ms,udp_packet_loss_pct,ping_latency_ms_avg,ping_latency_ms_jitter
+2026-12-22T17:35:23.264907+00:00,1m_wall,1.0,1_wall,2.4GHz,22.30363655562249,19.965939524087702,0.8207549941179058,0,189.3,357.0

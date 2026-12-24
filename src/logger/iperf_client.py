@@ -27,8 +27,8 @@ from config import THROUGHPUT_LOG_COLUMNS, DEFAULT_IPERF_PORT  # noqa: E402
 IS_WINDOWS = platform.system().lower().startswith("win")
 
 
-def run_iperf_tcp(server_ip, port, duration):
-    cmd = ["iperf3", "-c", server_ip, "-p", str(port), "-t", str(duration), "-J"]
+def run_iperf_tcp(iperf_bin, server_ip, port, duration):
+    cmd = [iperf_bin, "-c", server_ip, "-p", str(port), "-t", str(duration), "-J"]
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=duration + 15)
     try:
         data = json.loads(out.stdout)
@@ -38,8 +38,8 @@ def run_iperf_tcp(server_ip, port, duration):
         return None
 
 
-def run_iperf_udp(server_ip, port, duration, bandwidth="20M"):
-    cmd = ["iperf3", "-c", server_ip, "-p", str(port), "-u", "-b", bandwidth,
+def run_iperf_udp(iperf_bin, server_ip, port, duration, bandwidth="20M"):
+    cmd = [iperf_bin, "-c", server_ip, "-p", str(port), "-u", "-b", bandwidth,
            "-t", str(duration), "-J"]
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=duration + 15)
     try:
@@ -78,6 +78,9 @@ def run_ping(server_ip, count=10):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--server-ip", required=True)
+    ap.add_argument("--iperf-bin", default="iperf3",
+                     help="Path to the iperf3 executable. Defaults to 'iperf3' "
+                          "(works if it's on PATH); pass the full .exe path otherwise.")
     ap.add_argument("--port", type=int, default=DEFAULT_IPERF_PORT)
     ap.add_argument("--duration", type=float, default=5.0, help="seconds per TCP/UDP test")
     ap.add_argument("--udp-bandwidth", default="20M")
@@ -91,12 +94,12 @@ def main():
     args = ap.parse_args()
 
     print("Running TCP throughput test...")
-    tcp_mbps = run_iperf_tcp(args.server_ip, args.port, args.duration)
+    tcp_mbps = run_iperf_tcp(args.iperf_bin, args.server_ip, args.port, args.duration)
     print(f"  TCP: {tcp_mbps} Mbps")
 
     print("Running UDP throughput/jitter test...")
     udp_mbps, jitter_ms, loss_pct = run_iperf_udp(
-        args.server_ip, args.port, args.duration, args.udp_bandwidth)
+        args.iperf_bin, args.server_ip, args.port, args.duration, args.udp_bandwidth)
     print(f"  UDP: {udp_mbps} Mbps, jitter={jitter_ms}ms, loss={loss_pct}%")
 
     print("Running ping latency test...")

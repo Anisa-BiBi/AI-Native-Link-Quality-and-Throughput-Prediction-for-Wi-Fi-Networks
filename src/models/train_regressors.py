@@ -2,6 +2,13 @@
 """Train Linear Regression, Random Forest, and XGBoost on all features,
 held out by location, and report feature importance for the tree models.
 
+Metrics note: tcp_mbps is constant within any single static position (one
+throughput reading per position), so a held-out location's test fold can
+have ~zero variance in the true values -- averaging per-fold R2 would be
+mathematically degenerate there (dividing by ~0). Instead, out-of-fold
+predictions from every fold are pooled first, then RMSE/MAE/R2 are computed
+once on the combined set, which spans multiple locations and has real variance.
+
 Usage:
     python train_regressors.py [--version v1]
 """
@@ -49,7 +56,10 @@ def main():
         return
 
     df = pd.read_csv(in_path)
-    feature_cols = [c for c in FEATURE_CANDIDATES if c in df.columns]
+    # Only keep a candidate feature if it actually has at least some real data --
+    # e.g. noise_dbm is always blank on Windows (no `iw`-style noise reading),
+    # so requiring it in dropna() would silently wipe out the whole dataset.
+    feature_cols = [c for c in FEATURE_CANDIDATES if c in df.columns and df[c].notna().any()]
     df = df.dropna(subset=feature_cols + ["tcp_mbps", "location_id"])
 
     X = df[feature_cols].values
@@ -66,20 +76,22 @@ def main():
     importances = {}
 
     for name, model in MODELS.items():
-        fold_rmse, fold_mae, fold_r2 = [], [], []
+        oof_pred = np.full_like(y, fill_value=np.nan, dtype=float)
         for train_idx, test_idx in gkf.split(X, y, groups):
             m = model.__class__(**model.get_params())
             m.fit(X[train_idx], y[train_idx])
             pred = m.predict(X[test_idx])
-            fold_rmse.append(np.sqrt(mean_squared_error(y[test_idx], pred)))
-            fold_mae.append(mean_absolute_error(y[test_idx], pred))
-            fold_r2.append(r2_score(y[test_idx], pred))
+            oof_pred[test_idx] = pred
+
+        overall_rmse = float(np.sqrt(mean_squared_error(y, oof_pred)))
+        overall_mae = float(mean_absolute_error(y, oof_pred))
+        overall_r2 = float(r2_score(y, oof_pred))
 
         metric_rows.append({
             "model": name,
-            "rmse_mean": float(np.mean(fold_rmse)),
-            "mae_mean": float(np.mean(fold_mae)),
-            "r2_mean": float(np.mean(fold_r2)),
+            "rmse_mean": overall_rmse,
+            "mae_mean": overall_mae,
+            "r2_mean": overall_r2,
             "n_folds": n_splits,
         })
 
